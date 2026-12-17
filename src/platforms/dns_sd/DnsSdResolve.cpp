@@ -62,12 +62,24 @@ namespace mdnscpp
   DnsSdResolve::DnsSdResolve(std::shared_ptr<DnsSdBrowser> browser,
       size_t interfaceIndex, const std::string &name, const std::string &type,
       const std::string &domain)
-      : DnsSdRef(browser->getPlatform(),
-            startResolve(interfaceIndex, name, type, domain, this)),
-        browser_(browser), interfaceIndex_(interfaceIndex), name_(name),
-        type_(type), domain_(domain)
+      : DnsSdRef(browser->getPlatform()), browser_(browser),
+        interfaceIndex_(interfaceIndex), name_(name), type_(type),
+        domain_(domain)
   {
     MDNSCPP_INFO << describe() << MDNSCPP_ENDL;
+
+    auto error =
+        start([&](DNSServiceRef *sdRef, DNSServiceFlags flags, void *context) {
+          return DNSServiceResolve(sdRef, flags,
+              static_cast<uint32_t>(interfaceIndex), name.c_str(), type.c_str(),
+              domain.c_str(), resolveResultCallback, context);
+        });
+
+    if (kDNSServiceErr_NoError != error)
+    {
+      MDNSCPP_ERROR << describe() << " DNSServiceResolve failed with error "
+                    << error << MDNSCPP_ENDL;
+    }
   }
 
   DnsSdResolve::~DnsSdResolve()
@@ -106,27 +118,6 @@ namespace mdnscpp
   const std::vector<TxtRecord> DnsSdResolve::getTxtRecords() const
   {
     return txtRecords_;
-  }
-
-  DNSServiceRef DnsSdResolve::startResolve(size_t interfaceIndex,
-      const std::string &name, const std::string &type,
-      const std::string &domain, void *context)
-  {
-    DNSServiceRef sdRef = nullptr;
-
-    auto error = DNSServiceResolve(&sdRef, 0,
-        static_cast<uint32_t>(interfaceIndex), name.c_str(), type.c_str(),
-        domain.c_str(), resolveResultCallback, context);
-
-    if (kDNSServiceErr_NoError != error)
-    {
-      MDNSCPP_ERROR << "DNSServiceResolve(" << name << ", " << type << ", "
-                    << domain << ") failed with error " << error
-                    << MDNSCPP_ENDL;
-      return nullptr;
-    }
-
-    return sdRef;
   }
 
   void DnsSdResolve::onResult(DNSServiceFlags flags,
@@ -188,9 +179,11 @@ namespace mdnscpp
       const unsigned char *txtRecord, void *context)
   {
     guardCallback("DnsSdResolve::resolveResultCallback", [&] {
-      reinterpret_cast<DnsSdResolve *>(context)->onResult(flags,
-          interfaceIndexIndex, errorCode, fullname, hosttarget, port, txtLen,
-          txtRecord);
+      auto *ref = fromContext(context);
+      if (!ref)
+        return;
+      static_cast<DnsSdResolve *>(ref)->onResult(flags, interfaceIndexIndex,
+          errorCode, fullname, hosttarget, port, txtLen, txtRecord);
     });
   }
 } // namespace mdnscpp

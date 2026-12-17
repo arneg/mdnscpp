@@ -29,14 +29,14 @@ namespace mdnscpp
         Announcement::StateChangedCallback onStateChanged) override;
 
     /**
-     * The connection shared by all announcements. Returns nullptr and sets
-     * *error if the daemon cannot be reached.
+     * The connection shared by all requests. Returns nullptr and sets *error
+     * if the daemon cannot be reached.
      */
     std::shared_ptr<DnsSdConnection> getConnection(DNSServiceErrorType *error);
 
   private:
-    // Owned by the announcements using it. A new one is created once all
-    // are gone or it failed.
+    // Owned by the requests using it. A new one is created once all are gone
+    // or it failed.
     std::weak_ptr<DnsSdConnection> connection_;
   };
 } // namespace mdnscpp

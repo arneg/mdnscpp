@@ -10,29 +10,31 @@
 
 namespace mdnscpp
 {
+  class DnsSdRef;
+
   /**
-   * A shared connection to the daemon (DNSServiceCreateConnection), used
-   * with kDNSServiceFlagsShareConnection.
+   * A shared connection to the daemon (DNSServiceCreateConnection). All
+   * requests of a platform use it with kDNSServiceFlagsShareConnection.
    *
-   * All requests on one connection go through the same socket, so the
-   * daemon handles them in the order they were made. A registration that
-   * was deallocated is gone before a new registration with the same name
-   * arrives, which is not guaranteed with one socket per request.
+   * - One socket for all requests, instead of one per browse, resolve,
+   *   getaddrinfo and registration.
+   * - The daemon handles requests in the order they were made. A
+   *   registration that was withdrawn is gone before a new one with the same
+   *   name arrives.
+   *
+   * Every request has a Slot, which is the context pointer of its callback.
+   * Closing a request clears the slot's owner right away, so callbacks that
+   * are still queued for it are ignored. The subordinate ref is deallocated
+   * after DNSServiceProcessResult() returned, so that this does not depend on
+   * whether dns_sd allows deallocating refs from within callbacks.
    */
   class DnsSdConnection : public std::enable_shared_from_this<DnsSdConnection>
   {
   public:
-    class Client
+    struct Slot
     {
-    public:
-      /**
-       * The connection failed. All subordinate refs are invalid, the client
-       * must drop them without deallocating.
-       */
-      virtual void onConnectionError(DNSServiceErrorType error) = 0;
-
-    protected:
-      ~Client() = default;
+      DnsSdRef *owner;
+      DNSServiceRef ref = nullptr;
     };
 
     /**
@@ -55,24 +57,24 @@ namespace mdnscpp
      */
     DNSServiceRef getMainRef() const { return mainRef_; }
 
-    /**
-     * Deallocates a subordinate ref. While a reply is processed this is
-     * deferred until DNSServiceProcessResult() has returned.
-     */
-    void release(DNSServiceRef ref);
+    /** Creates the slot for a new request. Requires ok(). */
+    Slot *createSlot(DnsSdRef *owner);
 
-    void addClient(Client *client);
-    void removeClient(Client *client);
+    /**
+     * Ends a request and frees its slot: deallocates the subordinate ref,
+     * if any. Deferred while a reply is processed.
+     */
+    void release(Slot *slot);
 
   private:
     DNSServiceRef mainRef_;
     std::shared_ptr<EventLoop::Watch> watch_;
-    std::unordered_set<Client *> clients_;
-    std::vector<DNSServiceRef> pendingRelease_;
+    std::unordered_set<Slot *> slots_;
+    std::vector<Slot *> pendingRelease_;
     bool processing_ = false;
 
     void process();
     void releasePending();
-    void close();
+    void failAll(DNSServiceErrorType error);
   };
 } // namespace mdnscpp

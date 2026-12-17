@@ -48,9 +48,6 @@ namespace mdnscpp
         DNSServiceErrorType errorCode, const char *fullname,
         const char *hosttarget, uint16_t port, uint16_t txtLen,
         const unsigned char *txtRecord);
-    static DNSServiceRef startResolve(size_t interfaceIndex,
-        const std::string &name, const std::string &type,
-        const std::string &domain, void *context);
     static void resolveResultCallback(DNSServiceRef sdRef,
         DNSServiceFlags flags, uint32_t interfaceIndexIndex,
         DNSServiceErrorType errorCode, const char *fullname,

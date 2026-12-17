@@ -44,17 +44,50 @@ namespace mdnscpp
       AnnouncementOptions options, StateChangedCallback onStateChanged)
       : Announcement(std::move(options), std::move(onStateChanged),
             platform->getEventLoop()),
-        platform_(std::move(platform))
+        DnsSdRef(platform)
   {
     MDNSCPP_INFO << "DnsSdAnnouncement()" << MDNSCPP_ENDL;
-    start();
+
+    TxtRecordBuffer txt;
+    for (const auto &record : options_.txtRecords)
+    {
+      DNSServiceErrorType error = txt.set(record);
+      if (error != kDNSServiceErr_NoError)
+      {
+        failWith(error,
+            "TXTRecordSetValue failed with error " + std::to_string(error));
+        return;
+      }
+    }
+
+    const std::string regType = options_.type + "." + options_.protocol;
+    const DNSServiceFlags extraFlags =
+        options_.allowRename ? 0 : kDNSServiceFlagsNoAutoRename;
+
+    DNSServiceErrorType error =
+        start([&](DNSServiceRef *sdRef, DNSServiceFlags flags, void *context) {
+          return DNSServiceRegister(sdRef, flags | extraFlags,
+              static_cast<uint32_t>(options_.interfaceIndex),
+              options_.name.c_str(), regType.c_str(),
+              options_.domain.empty() ? nullptr : options_.domain.c_str(),
+              options_.host.empty() ? nullptr : options_.host.c_str(),
+              htons(options_.port), txt.length(), txt.bytes(),
+              registerReplyCallback, context);
+        });
+
+    if (error != kDNSServiceErr_NoError)
+    {
+      failWith(error,
+          "DNSServiceRegister failed with error " + std::to_string(error));
+    }
   }
 
   DnsSdAnnouncement::~DnsSdAnnouncement()
   {
     MDNSCPP_INFO << "~DnsSdAnnouncement()" << MDNSCPP_ENDL;
     clearCallback();
-    stop();
+    // ~DnsSdRef() withdraws the records (goodbye packets). Later requests on
+    // the shared connection are handled after this.
   }
 
   std::string DnsSdAnnouncement::describe() const
@@ -68,85 +101,22 @@ namespace mdnscpp
     return shared_from_this();
   }
 
-  void DnsSdAnnouncement::start()
-  {
-    DNSServiceErrorType error = kDNSServiceErr_NoError;
-    connection_ = platform_->getConnection(&error);
-
-    if (!connection_)
-    {
-      failWith(error, "DNSServiceCreateConnection failed with error " +
-                          std::to_string(error));
-      return;
-    }
-
-    TxtRecordBuffer txt;
-    for (const auto &record : options_.txtRecords)
-    {
-      error = txt.set(record);
-      if (error != kDNSServiceErr_NoError)
-      {
-        failWith(error,
-            "TXTRecordSetValue failed with error " + std::to_string(error));
-        return;
-      }
-    }
-
-    const std::string regType = options_.type + "." + options_.protocol;
-    DNSServiceFlags flags = kDNSServiceFlagsShareConnection;
-    if (!options_.allowRename)
-      flags |= kDNSServiceFlagsNoAutoRename;
-
-    // Shared connection: sdRef starts as the main ref and is replaced by the
-    // subordinate ref.
-    DNSServiceRef sdRef = connection_->getMainRef();
-    error = DNSServiceRegister(&sdRef, flags,
-        static_cast<uint32_t>(options_.interfaceIndex), options_.name.c_str(),
-        regType.c_str(),
-        options_.domain.empty() ? nullptr : options_.domain.c_str(),
-        options_.host.empty() ? nullptr : options_.host.c_str(),
-        htons(options_.port), txt.length(), txt.bytes(), registerReplyCallback,
-        this);
-
-    if (error != kDNSServiceErr_NoError)
-    {
-      failWith(error,
-          "DNSServiceRegister failed with error " + std::to_string(error));
-      return;
-    }
-
-    sdRef_ = sdRef;
-    connection_->addClient(this);
-  }
-
-  void DnsSdAnnouncement::stop()
-  {
-    if (!connection_)
-      return;
-
-    connection_->removeClient(this);
-    // Withdraws the records (goodbye packets) in the daemon. Later requests
-    // on the same connection are handled after this.
-    connection_->release(sdRef_);
-    sdRef_ = nullptr;
-    connection_ = nullptr;
-  }
-
   void DnsSdAnnouncement::failWith(
       DNSServiceErrorType error, const std::string &message)
   {
     MDNSCPP_ERROR << describe() << " " << message << MDNSCPP_ENDL;
-    stop();
+    close();
     fail(PlatformError(PlatformType::DnsSd, error, message));
   }
 
-  void DnsSdAnnouncement::onConnectionError(DNSServiceErrorType error)
+  void DnsSdAnnouncement::onRefError(DNSServiceErrorType error)
   {
-    // The subordinate ref was deallocated with the connection.
-    sdRef_ = nullptr;
-    connection_ = nullptr;
+    // The request is closed already.
     fail(PlatformError(PlatformType::DnsSd, error,
-        "DNSServiceRegister stopped with error " + std::to_string(error)));
+        error == kDNSServiceErr_NameConflict
+            ? std::string("Name conflict")
+            : "DNSServiceRegister stopped with error " +
+                  std::to_string(error)));
   }
 
   void DnsSdAnnouncement::onRegisterReply(
@@ -154,13 +124,8 @@ namespace mdnscpp
   {
     if (errorCode != kDNSServiceErr_NoError)
     {
-      // kDNSServiceErr_NameConflict with kDNSServiceFlagsNoAutoRename.
-      // stop() defers the deallocation, we are inside
-      // DNSServiceProcessResult().
-      failWith(errorCode, errorCode == kDNSServiceErr_NameConflict
-                              ? std::string("Name conflict")
-                              : "DNSServiceRegister failed with error " +
-                                    std::to_string(errorCode));
+      // e.g. kDNSServiceErr_NameConflict with kDNSServiceFlagsNoAutoRename.
+      failFromCallback(errorCode);
       return;
     }
 
@@ -183,7 +148,10 @@ namespace mdnscpp
       const char *, const char *, void *context)
   {
     guardCallback("DnsSdAnnouncement::registerReplyCallback", [&] {
-      reinterpret_cast<DnsSdAnnouncement *>(context)->onRegisterReply(
+      auto *ref = fromContext(context);
+      if (!ref)
+        return;
+      static_cast<DnsSdAnnouncement *>(ref)->onRegisterReply(
           flags, errorCode, name);
     });
   }

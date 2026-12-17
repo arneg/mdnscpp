@@ -42,9 +42,6 @@ namespace mdnscpp
         DNSServiceFlags flags, const char *serviceName, const char *regtype,
         const char *replyDomain);
 
-    static DNSServiceRef startBrowse(const std::string &type,
-        const std::string &protocol, const std::string &domain,
-        size_t interfaceIndex, void *context);
     static void browseResultCallback(DNSServiceRef sdRef, DNSServiceFlags flags,
         uint32_t interfaceIndex, DNSServiceErrorType errorCode,
         const char *serviceName, const char *regtype, const char *replyDomain,

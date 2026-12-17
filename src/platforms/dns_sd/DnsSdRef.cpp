@@ -5,29 +5,21 @@
 
 namespace mdnscpp
 {
-  DnsSdRef::DnsSdRef(
-      std::shared_ptr<DnsSdPlatform> platform, DNSServiceRef sdRef)
-      : platform_(platform), sdRef_(sdRef)
+  DnsSdRef::DnsSdRef(std::shared_ptr<DnsSdPlatform> platform)
+      : platform_(std::move(platform))
   {
-    if (sdRef_)
-    {
-      int fd = DNSServiceRefSockFD(sdRef_);
-      watch_ = platform->getEventLoop().createWatch(fd,
-          EventLoop::EventType::TYPE_READ,
-          [this](EventLoop::EventType) { process(); });
-    }
   }
 
   DnsSdRef::~DnsSdRef() { close(); }
 
   void DnsSdRef::close()
   {
-    watch_ = nullptr;
-    if (sdRef_)
+    if (slot_)
     {
-      DNSServiceRefDeallocate(sdRef_);
-      sdRef_ = nullptr;
+      connection_->release(slot_);
+      slot_ = nullptr;
     }
+    connection_ = nullptr;
   }
 
   std::shared_ptr<DnsSdPlatform> DnsSdRef::getPlatform() const
@@ -35,41 +27,52 @@ namespace mdnscpp
     return platform_;
   }
 
+  DNSServiceErrorType DnsSdRef::start(const StartFunction &startFunction)
+  {
+    close();
+
+    DNSServiceErrorType error = kDNSServiceErr_NoError;
+    auto connection = platform_->getConnection(&error);
+    if (!connection)
+      return error;
+
+    DnsSdConnection::Slot *slot = connection->createSlot(this);
+    // Shared connection: sdRef starts as a copy of the main ref and is
+    // replaced by the subordinate ref.
+    DNSServiceRef sdRef = connection->getMainRef();
+    error = startFunction(&sdRef, kDNSServiceFlagsShareConnection, slot);
+
+    if (error != kDNSServiceErr_NoError)
+    {
+      connection->release(slot);
+      return error;
+    }
+
+    slot->ref = sdRef;
+    slot_ = slot;
+    connection_ = std::move(connection);
+    return kDNSServiceErr_NoError;
+  }
+
+  DnsSdRef *DnsSdRef::fromContext(void *context)
+  {
+    return static_cast<DnsSdConnection::Slot *>(context)->owner;
+  }
+
   void DnsSdRef::failFromCallback(DNSServiceErrorType error)
   {
-    pendingCloseError_ = error;
+    MDNSCPP_ERROR << "DNSService operation failed with " << error
+                  << MDNSCPP_ENDL;
+    close();
+    onRefError(error);
   }
 
   void DnsSdRef::onRefError(DNSServiceErrorType) {}
 
-  void DnsSdRef::process()
+  void DnsSdRef::onConnectionError(DNSServiceErrorType error)
   {
-    if (!sdRef_)
-      return;
-
-    DNSServiceErrorType processError = DNSServiceProcessResult(sdRef_);
-    DNSServiceErrorType error = processError;
-
-    if (error == kDNSServiceErr_NoError)
-      error = pendingCloseError_;
-
-    if (error == kDNSServiceErr_NoError)
-      return;
-
-    if (processError != kDNSServiceErr_NoError)
-    {
-      MDNSCPP_ERROR << "DNSServiceProcessResult() failed with " << error
-                    << MDNSCPP_ENDL;
-    }
-    else
-    {
-      MDNSCPP_ERROR << "DNSService operation failed with " << error
-                    << MDNSCPP_ENDL;
-    }
-    pendingCloseError_ = kDNSServiceErr_NoError;
-    // Without this the socket stays readable (POLLHUP) and the loop calls
-    // process() without end.
-    close();
+    slot_ = nullptr;
+    connection_ = nullptr;
     onRefError(error);
   }
 } // namespace mdnscpp

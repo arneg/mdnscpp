@@ -1,4 +1,5 @@
 #include "DnsSdConnection.h"
+#include "DnsSdRef.h"
 
 #include "../../debug.h"
 
@@ -30,42 +31,49 @@ namespace mdnscpp
 
   DnsSdConnection::~DnsSdConnection()
   {
-    // Clients hold a shared_ptr to the connection, so none are left.
-    close();
+    // Requests hold a shared_ptr to the connection, so all slots have been
+    // released.
+    watch_ = nullptr;
+    for (Slot *slot : slots_)
+      delete slot;
+    if (mainRef_)
+      DNSServiceRefDeallocate(mainRef_);
   }
 
-  void DnsSdConnection::release(DNSServiceRef ref)
+  DnsSdConnection::Slot *DnsSdConnection::createSlot(DnsSdRef *owner)
   {
-    if (!ref || !mainRef_)
-      return;
-
-    if (processing_)
-      pendingRelease_.push_back(ref);
-    else
-      DNSServiceRefDeallocate(ref);
+    Slot *slot = new Slot{owner};
+    slots_.insert(slot);
+    return slot;
   }
 
-  void DnsSdConnection::addClient(Client *client) { clients_.insert(client); }
+  void DnsSdConnection::release(Slot *slot)
+  {
+    slot->owner = nullptr;
 
-  void DnsSdConnection::removeClient(Client *client) { clients_.erase(client); }
+    if (mainRef_ && processing_)
+    {
+      pendingRelease_.push_back(slot);
+      return;
+    }
+
+    // Without the main ref, the subordinate refs are gone already.
+    if (mainRef_ && slot->ref)
+      DNSServiceRefDeallocate(slot->ref);
+    slots_.erase(slot);
+    delete slot;
+  }
 
   void DnsSdConnection::releasePending()
   {
-    auto refs = std::move(pendingRelease_);
+    auto slots = std::move(pendingRelease_);
     pendingRelease_.clear();
-    for (DNSServiceRef ref : refs)
-      DNSServiceRefDeallocate(ref);
-  }
-
-  void DnsSdConnection::close()
-  {
-    watch_ = nullptr;
-    // Deallocating the main ref also deallocates all subordinate refs.
-    pendingRelease_.clear();
-    if (mainRef_)
+    for (Slot *slot : slots)
     {
-      DNSServiceRefDeallocate(mainRef_);
-      mainRef_ = nullptr;
+      if (slot->ref)
+        DNSServiceRefDeallocate(slot->ref);
+      slots_.erase(slot);
+      delete slot;
     }
   }
 
@@ -74,7 +82,7 @@ namespace mdnscpp
     if (!mainRef_)
       return;
 
-    // A callback may drop the last client and with it the connection.
+    // A callback may drop the last request and with it the connection.
     auto self = shared_from_this();
 
     processing_ = true;
@@ -90,14 +98,29 @@ namespace mdnscpp
     MDNSCPP_ERROR << "DNSServiceProcessResult() failed on the shared "
                      "connection with "
                   << error << MDNSCPP_ENDL;
+    failAll(error);
+  }
 
+  void DnsSdConnection::failAll(DNSServiceErrorType error)
+  {
     // Without closing, the socket stays readable (POLLHUP) and the loop
-    // calls process() without end.
-    close();
+    // calls process() without end. Deallocating the main ref also
+    // deallocates all subordinate refs.
+    watch_ = nullptr;
+    DNSServiceRefDeallocate(mainRef_);
+    mainRef_ = nullptr;
+    pendingRelease_.clear();
 
-    auto clients = std::move(clients_);
-    clients_.clear();
-    for (Client *client : clients)
-      client->onConnectionError(error);
+    // An owner's error handling may close other requests, which then
+    // release() their slots. So take one slot at a time.
+    while (!slots_.empty())
+    {
+      Slot *slot = *slots_.begin();
+      slots_.erase(slots_.begin());
+      DnsSdRef *owner = slot->owner;
+      delete slot;
+      if (owner)
+        owner->onConnectionError(error);
+    }
   }
 } // namespace mdnscpp

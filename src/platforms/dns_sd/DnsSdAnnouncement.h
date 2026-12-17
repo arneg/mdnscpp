@@ -7,7 +7,7 @@
 
 #include <mdnscpp/Announcement.h>
 
-#include "DnsSdConnection.h"
+#include "DnsSdRef.h"
 
 namespace mdnscpp
 {
@@ -15,7 +15,7 @@ namespace mdnscpp
 
   class DnsSdAnnouncement
       : public Announcement,
-        DnsSdConnection::Client,
+        DnsSdRef,
         public std::enable_shared_from_this<DnsSdAnnouncement>
   {
   public:
@@ -27,15 +27,9 @@ namespace mdnscpp
 
   protected:
     std::shared_ptr<Announcement> getSharedFromThis() override;
-    void onConnectionError(DNSServiceErrorType error) override;
+    void onRefError(DNSServiceErrorType error) override;
 
   private:
-    std::shared_ptr<DnsSdPlatform> platform_;
-    std::shared_ptr<DnsSdConnection> connection_;
-    DNSServiceRef sdRef_ = nullptr;
-
-    void start();
-    void stop();
     void failWith(DNSServiceErrorType error, const std::string &message);
     void onRegisterReply(
         DNSServiceFlags flags, DNSServiceErrorType errorCode, const char *name);

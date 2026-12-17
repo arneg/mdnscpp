@@ -16,12 +16,27 @@ namespace mdnscpp
       const std::string &type, const std::string &protocol,
       ResultsChangedCallback onResultsChanged, const std::string &domain,
       size_t interfaceIndex, IPProtocol ipProtocol)
-      : DnsSdRef(platform,
-            startBrowse(type, protocol, domain, interfaceIndex, this)),
+      : DnsSdRef(platform),
         Browser(type, protocol, onResultsChanged, domain, interfaceIndex,
             ipProtocol, platform->getEventLoop())
   {
     MDNSCPP_INFO << "DnsSdBrowser()" << MDNSCPP_ENDL;
+
+    const std::string regType = type + "." + protocol;
+    auto error =
+        start([&](DNSServiceRef *sdRef, DNSServiceFlags flags, void *context) {
+          return DNSServiceBrowse(sdRef, flags,
+              static_cast<uint32_t>(interfaceIndex), regType.c_str(),
+              domain.size() ? domain.c_str() : nullptr, browseResultCallback,
+              context);
+        });
+
+    if (kDNSServiceErr_NoError != error)
+    {
+      MDNSCPP_THROW(PlatformError, PlatformType::DnsSd, error,
+          std::string("DNSServiceBrowse failed with error ") +
+              std::to_string(error));
+    }
   }
 
   DnsSdBrowser::~DnsSdBrowser()
@@ -43,28 +58,6 @@ namespace mdnscpp
     result += std::to_string(interfaceIndex_);
     result += ")";
     return result;
-  }
-
-  DNSServiceRef DnsSdBrowser::startBrowse(const std::string &type,
-      const std::string &protocol, const std::string &domain,
-      size_t interfaceIndex, void *context)
-  {
-    DNSServiceRef sdRef = nullptr;
-    std::string regType = type + "." + protocol;
-
-    auto error =
-        DNSServiceBrowse(&sdRef, 0, static_cast<uint32_t>(interfaceIndex),
-            regType.c_str(), domain.size() ? domain.c_str() : nullptr,
-            browseResultCallback, context);
-
-    if (kDNSServiceErr_NoError != error)
-    {
-      MDNSCPP_THROW(PlatformError, PlatformType::DnsSd, error,
-          std::string("DNSServiceBrowse failed with error ") +
-              std::to_string(error));
-    }
-
-    return sdRef;
   }
 
   void DnsSdBrowser::browseResult(uint32_t interfaceIndex,
@@ -128,7 +121,10 @@ namespace mdnscpp
       const char *regtype, const char *replyDomain, void *context)
   {
     guardCallback("DnsSdBrowser::browseResultCallback", [&] {
-      reinterpret_cast<DnsSdBrowser *>(context)->browseResult(
+      auto *ref = fromContext(context);
+      if (!ref)
+        return;
+      static_cast<DnsSdBrowser *>(ref)->browseResult(
           interfaceIndex, errorCode, flags, serviceName, regtype, replyDomain);
     });
   }

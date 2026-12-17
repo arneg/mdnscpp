@@ -40,12 +40,33 @@ namespace mdnscpp
 
   DnsSdGetAddrInfo::DnsSdGetAddrInfo(std::shared_ptr<DnsSdResolve> resolve,
       size_t interfaceIndex, const std::string &hostname, uint16_t port)
-      : DnsSdRef(resolve->getPlatform(), startGetAddrInfoFromResolve(resolve,
-                                             interfaceIndex, hostname, this)),
-        resolve_(resolve), interfaceIndex_(interfaceIndex), hostname_(hostname),
-        port_(port)
+      : DnsSdRef(resolve->getPlatform()), resolve_(resolve),
+        interfaceIndex_(interfaceIndex), hostname_(hostname), port_(port)
   {
     MDNSCPP_INFO << describe() << " created " << MDNSCPP_ENDL;
+
+    auto browser = resolve->getBrowser();
+    if (!browser)
+    {
+      MDNSCPP_ERROR << describe() << " cannot start: parent browser is gone."
+                    << MDNSCPP_ENDL;
+      return;
+    }
+
+    const DNSServiceProtocol protocol =
+        getDnsServiceProtocol(browser->getIPProtocol());
+    auto error =
+        start([&](DNSServiceRef *sdRef, DNSServiceFlags flags, void *context) {
+          return DNSServiceGetAddrInfo(sdRef, flags,
+              static_cast<uint32_t>(interfaceIndex), protocol, hostname.c_str(),
+              getAddrInfoResultCallback, context);
+        });
+
+    if (kDNSServiceErr_NoError != error)
+    {
+      MDNSCPP_ERROR << describe() << " DNSServiceGetAddrInfo failed with error "
+                    << error << MDNSCPP_ENDL;
+    }
   }
 
   DnsSdGetAddrInfo::~DnsSdGetAddrInfo()
@@ -160,49 +181,16 @@ namespace mdnscpp
     }
   }
 
-  DNSServiceRef DnsSdGetAddrInfo::startGetAddrInfo(size_t interfaceIndex,
-      DNSServiceProtocol protocol, const std::string &hostname, void *context)
-  {
-    DNSServiceRef sdRef = nullptr;
-
-    const auto error =
-        DNSServiceGetAddrInfo(&sdRef, 0, static_cast<uint32_t>(interfaceIndex),
-            protocol, hostname.c_str(), getAddrInfoResultCallback, context);
-
-    if (kDNSServiceErr_NoError != error)
-    {
-      MDNSCPP_ERROR << "DNSServiceGetAddrInfo(" << hostname
-                    << ") failed with error " << error << MDNSCPP_ENDL;
-      return nullptr;
-    }
-
-    return sdRef;
-  }
-
-  DNSServiceRef DnsSdGetAddrInfo::startGetAddrInfoFromResolve(
-      const std::shared_ptr<DnsSdResolve> &resolve, size_t interfaceIndex,
-      const std::string &hostname, void *context)
-  {
-    auto browser = resolve ? resolve->getBrowser() : nullptr;
-    if (!browser)
-    {
-      MDNSCPP_ERROR << "DnsSdGetAddrInfo(" << hostname
-                    << ") cannot start: parent browser is gone."
-                    << MDNSCPP_ENDL;
-      return nullptr;
-    }
-
-    return startGetAddrInfo(interfaceIndex,
-        getDnsServiceProtocol(browser->getIPProtocol()), hostname, context);
-  }
-
   void DnsSdGetAddrInfo::getAddrInfoResultCallback(DNSServiceRef sdRef,
       DNSServiceFlags flags, uint32_t interfaceIndexIndex,
       DNSServiceErrorType errorCode, const char *hostname,
       const struct sockaddr *address, uint32_t ttl, void *context)
   {
     guardCallback("DnsSdGetAddrInfo::getAddrInfoResultCallback", [&] {
-      reinterpret_cast<DnsSdGetAddrInfo *>(context)->onResult(
+      auto *ref = fromContext(context);
+      if (!ref)
+        return;
+      static_cast<DnsSdGetAddrInfo *>(ref)->onResult(
           flags, interfaceIndexIndex, errorCode, hostname, address, ttl);
     });
   }
