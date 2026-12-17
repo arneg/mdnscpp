@@ -1,4 +1,5 @@
 #include "AvahiPlatform.h"
+#include "AvahiAnnouncement.h"
 #include "AvahiBrowser.h"
 
 #include <algorithm>
@@ -7,7 +8,6 @@
 #include <avahi-common/error.h>
 #include <mdnscpp/Error.h>
 
-#include "../../UnsupportedAnnouncement.h"
 #include "../../debug.h"
 #include "../../guardCallback.h"
 #include "../../throw.h"
@@ -120,6 +120,7 @@ namespace mdnscpp
   AvahiPlatform::~AvahiPlatform()
   {
     MDNSCPP_ASSERT(browsers_.size() == 0);
+    MDNSCPP_ASSERT(announcements_.size() == 0);
     MDNSCPP_INFO << "~AvahiPlatform(" << this << ")" << MDNSCPP_ENDL;
     stopClient();
   }
@@ -192,6 +193,11 @@ namespace mdnscpp
     {
       browser->pause();
     }
+    // Withdrawn here, registered again once the client is running.
+    for (AvahiAnnouncement *announcement : announcements_)
+    {
+      announcement->pause();
+    }
     stopClient();
     // Restarting can fail (D-Bus gone). Existing browsers are already
     // paused (empty results); fail them so the caller can tell this
@@ -202,6 +208,11 @@ namespace mdnscpp
       for (AvahiBrowser *browser : browsers_)
       {
         browser->failWithError(
+            lastClientError_, failedToConnectMessage(lastClientError_));
+      }
+      for (AvahiAnnouncement *announcement : announcements_)
+      {
+        announcement->failWithError(
             lastClientError_, failedToConnectMessage(lastClientError_));
       }
     }
@@ -230,12 +241,30 @@ namespace mdnscpp
                      avahi_strerror(err));
       }
     }
+    for (AvahiAnnouncement *announcement : announcements_)
+    {
+      if (!announcement->unpause())
+      {
+        int err =
+            avahiClient_ ? avahi_client_errno(avahiClient_) : lastClientError_;
+        announcement->failWithError(
+            err, std::string("Failed to create avahi entry group: ") +
+                     avahi_strerror(err));
+      }
+    }
   }
 
   void AvahiPlatform::removeBrowser(AvahiBrowser *browser)
   {
     auto it = std::remove(browsers_.begin(), browsers_.end(), browser);
     browsers_.erase(it, browsers_.end());
+  }
+
+  void AvahiPlatform::removeAnnouncement(AvahiAnnouncement *announcement)
+  {
+    auto it =
+        std::remove(announcements_.begin(), announcements_.end(), announcement);
+    announcements_.erase(it, announcements_.end());
   }
 
   void AvahiPlatform::avahiClientCallback(
@@ -337,12 +366,28 @@ namespace mdnscpp
     delete t;
   }
 
-  // TODO: Not implemented yet.
   std::shared_ptr<Announcement> AvahiPlatform::createAnnouncement(
       AnnouncementOptions options,
       Announcement::StateChangedCallback onStateChanged)
   {
-    return std::make_shared<UnsupportedAnnouncement>(PlatformType::Avahi,
-        std::move(options), std::move(onStateChanged), loop_);
+    auto announcement = std::make_shared<AvahiAnnouncement>(
+        shared_from_this(), std::move(options), std::move(onStateChanged));
+    announcements_.push_back(announcement.get());
+
+    // Platform failures are reported through the callback, not thrown.
+    if (!avahiClient_)
+    {
+      announcement->failWithError(
+          lastClientError_, failedToConnectMessage(lastClientError_));
+    }
+    else if (!paused_ && !announcement->unpause())
+    {
+      int err = avahi_client_errno(avahiClient_);
+      announcement->failWithError(
+          err, std::string("Failed to create avahi entry group: ") +
+                   avahi_strerror(err));
+    }
+
+    return announcement;
   }
 } // namespace mdnscpp

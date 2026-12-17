@@ -47,6 +47,8 @@ target_sources(libmdnscpp PRIVATE
   src/sockAddrToIPProtocol.h
   src/sockAddrToIPProtocol.cpp
   src/utils.cpp
+  src/alternativeServiceName.h
+  src/alternativeServiceName.cpp
   src/throw.h
   src/guardCallback.h
 )
@@ -92,6 +94,8 @@ if(LIB_AVAHI)
   target_sources(libmdnscpp PRIVATE
     src/platforms/avahi/AvahiPlatform.h
     src/platforms/avahi/AvahiPlatform.cpp
+    src/platforms/avahi/AvahiAnnouncement.h
+    src/platforms/avahi/AvahiAnnouncement.cpp
     src/platforms/avahi/AvahiBrowser.h
     src/platforms/avahi/AvahiBrowser.cpp
     src/platforms/avahi/AvahiResolver.h

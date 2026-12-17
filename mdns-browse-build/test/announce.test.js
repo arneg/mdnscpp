@@ -118,9 +118,8 @@ describe("announce", () => {
       const { state, name, error } = await second.done;
       assert.equal(error, null);
       assert.equal(state, "registered");
-      assert.notEqual(name, service.name);
-      // e.g. "name (2)" (dns_sd)
-      assert.ok(name.startsWith(service.name), name);
+      // The same on all platforms, see alternativeServiceName().
+      assert.equal(name, `${service.name} (2)`);
 
       // The first one keeps its name.
       assert.deepEqual(

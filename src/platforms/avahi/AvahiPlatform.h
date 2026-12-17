@@ -11,11 +11,13 @@
 
 namespace mdnscpp
 {
+  class AvahiAnnouncement;
   class AvahiBrowser;
 
   class AvahiPlatform : public Platform,
                         public std::enable_shared_from_this<AvahiPlatform>
   {
+    friend AvahiAnnouncement;
     friend AvahiBrowser;
 
   public:
@@ -39,6 +41,7 @@ namespace mdnscpp
     // We need to keep this list in order to call pause()
     // and unpause()
     std::vector<AvahiBrowser *> browsers_;
+    std::vector<AvahiAnnouncement *> announcements_;
     struct AvahiPoll avahiPoll_;
     AvahiClient *avahiClient_ = nullptr;
     bool paused_ = true;
@@ -55,6 +58,7 @@ namespace mdnscpp
     void unpause();
 
     void removeBrowser(AvahiBrowser *browser);
+    void removeAnnouncement(AvahiAnnouncement *announcement);
 
     static void avahiClientCallback(
         AvahiClient *s, AvahiClientState state, void *userdata);

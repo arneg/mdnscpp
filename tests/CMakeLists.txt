@@ -29,6 +29,8 @@ add_executable(mdnscpp-tests
   "${MDNSCPP_SRC}/BrowseResult.cpp"
   "${MDNSCPP_SRC}/TxtRecord.cpp"
   guardCallbackTest.cpp
+  alternativeServiceNameTest.cpp
+  "${MDNSCPP_SRC}/alternativeServiceName.cpp"
 )
 
 target_compile_features(mdnscpp-tests PRIVATE cxx_std_17)
