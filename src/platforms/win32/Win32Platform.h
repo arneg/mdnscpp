@@ -15,5 +15,9 @@ namespace mdnscpp
         Browser::ResultsChangedCallback onResultsChanged,
         const std::string &domain = "", size_t interfaceIndex = 0,
         IPProtocol ipProtocol = IPProtocol::Both) override;
+
+    std::shared_ptr<Announcement> createAnnouncement(
+        AnnouncementOptions options,
+        Announcement::StateChangedCallback onStateChanged) override;
   };
 } // namespace mdnscpp

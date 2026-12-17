@@ -1,4 +1,4 @@
-import { find } from "mdns-browse";
+import { find, startAnnounce } from "mdns-browse";
 import { equal } from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { deepEqual } from "node:assert";
@@ -85,4 +85,51 @@ export function compareServiceAndResult(service, result) {
 
     deepEqual(normalizeTxtRecords(tmp), normalizeTxtRecords(result.txtRecords));
   }
+}
+
+// Converts a test service ({ name, type: "_x._tcp", port, txtRecords: { k: v
+// } }) into startAnnounce() options.
+export function announceOptionsFromService(service, extraOptions) {
+  const [type, protocol] = service.type.split(".");
+  const txtRecords = Object.entries(service.txtRecords || {}).map(
+    ([key, value]) => ({ key, value })
+  );
+
+  return {
+    name: service.name,
+    type,
+    protocol,
+    port: service.port,
+    txtRecords,
+    // A test announcement must never be renamed: that would hide a conflict
+    // with an announcement made earlier in the same test.
+    allowRename: false,
+    ...(extraOptions || {}),
+  };
+}
+
+// Announces a service with startAnnounce(). Returns the stop function, its
+// `registered` property is a promise for the registered name. It rejects
+// if the announcement fails before stop is called.
+export function announceService(service, extraOptions) {
+  let resolveRegistered, rejectRegistered;
+  const registered = new Promise((resolve, reject) => {
+    resolveRegistered = resolve;
+    rejectRegistered = reject;
+  });
+  // Callers that only want the stop function do not have to handle this
+  // promise, a failure then shows up as a missing service.
+  registered.catch(() => {});
+
+  const stop = startAnnounce(
+    announceOptionsFromService(service, extraOptions),
+    (state, name, error) => {
+      if (state === "registered") resolveRegistered(name);
+      else if (state === "failed") rejectRegistered(error);
+    }
+  );
+
+  const result = () => stop();
+  result.registered = registered;
+  return result;
 }

@@ -34,6 +34,31 @@ const browser = startBrowse(criteria, (services, error) => {
 });
 ```
 
+### Announcing a service
+
+```ts
+import { startAnnounce } from "mdns-browse";
+
+const stop = startAnnounce(
+  {
+    name: "My App",
+    type: "_http",
+    protocol: "_tcp",
+    port: 8080,
+    txtRecords: [{ key: "path", value: "/" }],
+  },
+  (state, name, error) => {
+    // state: "registering" | "registered" | "failed"
+    // name differs from the requested one after a rename on conflict.
+    if (error) console.error(error);
+    else console.log(state, name);
+  }
+);
+
+// Later: withdraw the announcement.
+stop();
+```
+
 ## 📜 License
 
 This library is released under the terms of the MIT License.

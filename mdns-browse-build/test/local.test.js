@@ -1,7 +1,7 @@
 import { afterEach, describe, test } from "node:test";
 import { startBrowse } from "mdns-browse";
-import { announceService } from "simple-mdns-announce";
 import {
+  announceService,
   browseCriteriaFromService,
   compareServiceAndResult,
   findAndCompareService,
@@ -39,7 +39,7 @@ describe("local", () => {
       async () => {
         const service = randomizeServiceName(srv);
         cleanup = announceService(service);
-        await new Promise((resolve) => setTimeout(resolve, 4000));
+        await cleanup.registered;
         await findAndCompareService(service);
       }
     );

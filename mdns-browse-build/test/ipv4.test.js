@@ -1,6 +1,9 @@
 import { afterEach, describe, test } from "node:test";
-import { announceService } from "simple-mdns-announce";
-import { findAndCompareService, randomizeServiceName } from "./helpers.js";
+import {
+  announceService,
+  findAndCompareService,
+  randomizeServiceName,
+} from "./helpers.js";
 import assert, { equal } from "assert";
 import { isIPv4 } from "node:net";
 
@@ -33,7 +36,7 @@ describe("local ipv4", () => {
       async () => {
         const service = randomizeServiceName(srv);
         cleanup = announceService(service);
-        await new Promise((resolve) => setTimeout(resolve, 4000));
+        await cleanup.registered;
         const discoveredService = await findAndCompareService(service, {
           ipProtocol: "ipv4",
         });

@@ -23,7 +23,6 @@
     "mdns-browse": "*",
     "node-addon-api": "^8.9.2",
     "node-gyp": "^12.4.0",
-    "prebuildify": "^6.0.1",
-    "simple-mdns-announce": "^1.1.1"
+    "prebuildify": "^6.0.1"
   }
 }

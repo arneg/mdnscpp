@@ -227,3 +227,121 @@ TEST_CASE(validation_reports_first_invalid_argument)
   error = validateBrowseArguments("_http", "_tcp", "local", 0xFFFFFFFFu);
   CHECK(error && error->argument == Argument::InterfaceIndex);
 }
+
+// ---------------------------------------------------------------------------
+// announcements
+// ---------------------------------------------------------------------------
+
+namespace
+{
+  using AnnounceArgument = AnnouncementArgumentError::Argument;
+
+  AnnouncementOptions validAnnouncement()
+  {
+    AnnouncementOptions options;
+    options.name = "My App";
+    options.type = "_http";
+    options.protocol = "_tcp";
+    options.port = 8080;
+    return options;
+  }
+
+  bool rejectsAnnouncement(
+      AnnounceArgument expected, const AnnouncementOptions &options)
+  {
+    auto error = validateAnnouncementArguments(options);
+    return error && error->argument == expected && !error->message.empty();
+  }
+} // namespace
+
+TEST_CASE(validation_announcement_accepts_typical_options)
+{
+  CHECK(!validateAnnouncementArguments(validAnnouncement()));
+
+  auto options = validAnnouncement();
+  options.name = "капуста (2)";
+  options.txtRecords = {{"path", std::string("/")}, {"flag", std::nullopt},
+      {"empty", std::string("")}};
+  options.domain = "local.";
+  options.host = "myhost.local";
+  CHECK(!validateAnnouncementArguments(options));
+}
+
+TEST_CASE(validation_announcement_name)
+{
+  auto options = validAnnouncement();
+  options.name = "";
+  CHECK(rejectsAnnouncement(AnnounceArgument::Name, options));
+  options.name = repeat('a', 63);
+  CHECK(!validateAnnouncementArguments(options));
+  options.name = repeat('a', 64);
+  CHECK(rejectsAnnouncement(AnnounceArgument::Name, options));
+  options.name = "a.b";
+  CHECK(rejectsAnnouncement(AnnounceArgument::Name, options));
+  options.name = "a\\b";
+  CHECK(rejectsAnnouncement(AnnounceArgument::Name, options));
+  options.name = "a\nb";
+  CHECK(rejectsAnnouncement(AnnounceArgument::Name, options));
+  options.name = "\xC3\x28";
+  CHECK(rejectsAnnouncement(AnnounceArgument::Name, options));
+}
+
+TEST_CASE(validation_announcement_port)
+{
+  auto options = validAnnouncement();
+  options.port = 0;
+  CHECK(rejectsAnnouncement(AnnounceArgument::Port, options));
+  options.port = 65535;
+  CHECK(!validateAnnouncementArguments(options));
+}
+
+TEST_CASE(validation_announcement_txt_records)
+{
+  auto withTxt = [](std::vector<TxtRecord> records) {
+    auto options = validAnnouncement();
+    options.txtRecords = std::move(records);
+    return options;
+  };
+
+  CHECK(rejectsAnnouncement(
+      AnnounceArgument::TxtRecords, withTxt({{"", std::nullopt}})));
+  CHECK(rejectsAnnouncement(
+      AnnounceArgument::TxtRecords, withTxt({{"a=b", std::nullopt}})));
+  CHECK(rejectsAnnouncement(
+      AnnounceArgument::TxtRecords, withTxt({{"\x01", std::nullopt}})));
+  CHECK(rejectsAnnouncement(AnnounceArgument::TxtRecords,
+      withTxt({{"a", std::nullopt}, {"A", std::nullopt}})));
+  CHECK(rejectsAnnouncement(
+      AnnounceArgument::TxtRecords, withTxt({{"a", std::string("b\0c", 3)}})));
+  // key "a", "=" and the value: 255 bytes is the limit.
+  CHECK(!validateAnnouncementArguments(withTxt({{"a", repeat('b', 253)}})));
+  CHECK(rejectsAnnouncement(
+      AnnounceArgument::TxtRecords, withTxt({{"a", repeat('b', 254)}})));
+}
+
+TEST_CASE(validation_announcement_host_domain_and_total_length)
+{
+  auto options = validAnnouncement();
+  options.host = "a..b";
+  CHECK(rejectsAnnouncement(AnnounceArgument::Host, options));
+
+  options = validAnnouncement();
+  options.domain = "a..b";
+  CHECK(rejectsAnnouncement(AnnounceArgument::Domain, options));
+
+  // 63 + 1 + 5 + 1 + 4 + 1 + 178 = 253
+  options = validAnnouncement();
+  options.name = repeat('n', 63);
+  options.domain =
+      repeat('d', 60) + "." + repeat('d', 60) + "." + repeat('d', 56);
+  CHECK(!validateAnnouncementArguments(options));
+  options.domain += "d";
+  CHECK(rejectsAnnouncement(AnnounceArgument::Domain, options));
+}
+
+TEST_CASE(validation_announcement_interface_index)
+{
+  auto options = validAnnouncement();
+  options.interfaceIndex = 0x80000000u;
+  CHECK(rejectsAnnouncement(AnnounceArgument::InterfaceIndex, options));
+}

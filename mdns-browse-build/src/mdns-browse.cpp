@@ -208,6 +208,149 @@ static bool getStringOption(Napi::Env env, const Napi::Object &options,
   return false;
 }
 
+// Reads options[name] as a non-negative integer of at most `max`. undefined
+// and null mean "not set": that is an error if `required`, otherwise `dst`
+// is left untouched. Throws a JavaScript TypeError or RangeError and returns
+// false otherwise.
+static bool getIntegerOption(Napi::Env env, const Napi::Object &options,
+    const char *name, bool required, double max, const char *rangeMessage,
+    double &dst)
+{
+  Napi::Value value = options.Get(name);
+
+  if (value.IsUndefined() || value.IsNull())
+  {
+    if (!required)
+      return true;
+  }
+  else if (value.IsNumber())
+  {
+    const double number = value.As<Napi::Number>().DoubleValue();
+
+    // Do not let negative or fractional values wrap or truncate silently.
+    if (!std::isfinite(number) || number < 0 || number != std::floor(number) ||
+        number > max)
+    {
+      throwJsError(
+          Napi::RangeError::New(env, rangeMessage), "ERR_OUT_OF_RANGE");
+      return false;
+    }
+
+    dst = number;
+    return true;
+  }
+
+  throwJsError(Napi::TypeError::New(env,
+                   std::string("Expected options.") + name + " as number."),
+      "ERR_INVALID_ARG_TYPE");
+  return false;
+}
+
+// Reads options.txtRecords: an array of { key: string, value?: string }, the
+// format of BrowseResult.txtRecords. A missing, undefined or null value means
+// a key without value.
+static bool getTxtRecordsOption(Napi::Env env, const Napi::Object &options,
+    std::vector<mdnscpp::TxtRecord> &dst)
+{
+  Napi::Value value = options.Get("txtRecords");
+
+  if (value.IsUndefined() || value.IsNull())
+    return true;
+
+  auto typeError = [&](const std::string &message) {
+    throwJsError(Napi::TypeError::New(env, message), "ERR_INVALID_ARG_TYPE");
+    return false;
+  };
+
+  if (!value.IsArray())
+    return typeError("Expected options.txtRecords as array.");
+
+  Napi::Array records = value.As<Napi::Array>();
+  for (uint32_t i = 0; i < records.Length(); i++)
+  {
+    Napi::Value entry = records.Get(i);
+    if (!entry.IsObject())
+      return typeError(
+          "Expected options.txtRecords entries as { key, value } objects.");
+
+    Napi::Object object = entry.As<Napi::Object>();
+    Napi::Value key = object.Get("key");
+    Napi::Value recordValue = object.Get("value");
+
+    if (!key.IsString())
+      return typeError("Expected options.txtRecords[].key as string.");
+
+    mdnscpp::TxtRecord record;
+    record.key = key.As<Napi::String>().Utf8Value();
+
+    if (recordValue.IsString())
+      record.value = recordValue.As<Napi::String>().Utf8Value();
+    else if (!recordValue.IsUndefined() && !recordValue.IsNull())
+      return typeError("Expected options.txtRecords[].value as string.");
+
+    dst.push_back(std::move(record));
+  }
+
+  return true;
+}
+
+// Keeps an announcement alive until the returned cleanup function is called.
+// If the cleanup function is garbage collected without being called, the
+// announcement stays until the process exits, like a browse.
+class AnnounceContext
+{
+public:
+  AnnounceContext(Napi::Env env, const Napi::Function &callback)
+      : env_(env), asyncCtx_(env_, "mdns-announce"),
+        callbackRef_{Napi::Persistent(callback)}
+  {
+  }
+
+  void setHandle(std::shared_ptr<mdnscpp::Announcement> handle)
+  {
+    handle_ = std::move(handle);
+  }
+
+  void onStateChanged(std::shared_ptr<mdnscpp::Announcement> announcement)
+  {
+    Napi::HandleScope scope(env_);
+
+    Napi::Value jsError = env_.Null();
+    if (announcement->hasError())
+      jsError = makePlatformJsError(env_, announcement->getError()).Value();
+
+    callbackRef_.MakeCallback(env_.Global(),
+        {Napi::String::New(env_,
+             mdnscpp::describeAnnouncementState(announcement->getState())),
+            Napi::String::New(env_, announcement->getName()), jsError},
+        asyncCtx_);
+  }
+
+  static void cleanup(const Napi::CallbackInfo &info)
+  {
+    AnnounceContext *ctx = reinterpret_cast<AnnounceContext *>(info.Data());
+    ctx->handle_ = nullptr;
+  }
+
+  static void finalizer(Napi::Env, AnnounceContext *ctx)
+  {
+    if (ctx->handle_)
+    {
+      MDNSCPP_INFO << "AnnounceContext leaked" << MDNSCPP_ENDL;
+    }
+    else
+    {
+      delete ctx;
+    }
+  }
+
+private:
+  Napi::Env env_;
+  Napi::AsyncContext asyncCtx_;
+  Napi::FunctionReference callbackRef_;
+  std::shared_ptr<mdnscpp::Announcement> handle_;
+};
+
 class MdnsBrowseAddon : public Napi::Addon<MdnsBrowseAddon>
 {
 public:
@@ -223,6 +366,7 @@ public:
     DefineAddon(exports,
         {
             InstanceMethod("startBrowse", &MdnsBrowseAddon::startBrowse),
+            InstanceMethod("startAnnounce", &MdnsBrowseAddon::startAnnounce),
         });
   }
 
@@ -279,36 +423,15 @@ private:
       return env.Null();
 
     {
-      Napi::Value tmp = options.Get("interfaceIndex");
-
-      // undefined and null mean "not set".
-      if (!tmp.IsUndefined() && !tmp.IsNull())
-      {
-        if (!tmp.IsNumber())
-        {
-          throwJsError(Napi::TypeError::New(
-                           env, "Expected options.interfaceIndex as number."),
-              "ERR_INVALID_ARG_TYPE");
-          return env.Null();
-        }
-
-        const double value = tmp.As<Napi::Number>().DoubleValue();
-
-        // Do not let negative or fractional values wrap or truncate silently.
-        // The upper bound is checked by validateBrowseArguments().
-        if (!std::isfinite(value) || value < 0 || value != std::floor(value) ||
-            value > 9007199254740991.0)
-        {
-          throwJsError(
-              Napi::RangeError::New(env,
-                  "options.interfaceIndex must be an integer between 0 and "
-                  "2147483647."),
-              "ERR_OUT_OF_RANGE");
-          return env.Null();
-        }
-
-        interfaceIndex = static_cast<size_t>(value);
-      }
+      // The upper bound is checked by validateBrowseArguments().
+      double value = 0;
+      if (!getIntegerOption(env, options, "interfaceIndex", false,
+              9007199254740991.0,
+              "options.interfaceIndex must be an integer between 0 and "
+              "2147483647.",
+              value))
+        return env.Null();
+      interfaceIndex = static_cast<size_t>(value);
     }
 
     {
@@ -375,6 +498,112 @@ private:
     auto cleanup =
         Napi::Function::New<BrowseContext::cleanup>(env, "cleanup", ctx);
     cleanup.AddFinalizer(BrowseContext::finalizer, ctx);
+    return cleanup;
+  }
+
+  Napi::Value startAnnounce(const Napi::CallbackInfo &info)
+  {
+    Napi::Env env = info.Env();
+    if (info.IsConstructCall())
+    {
+      Napi::Error::New(env, "Cannot be called as constructor.")
+          .ThrowAsJavaScriptException();
+      return env.Null();
+    }
+
+    if (info.Length() < 2)
+    {
+      throwJsError(Napi::TypeError::New(env, "Wrong number of arguments."),
+          "ERR_MISSING_ARGS");
+      return env.Null();
+    }
+
+    if (!info[0].IsObject() || !info[1].IsFunction())
+    {
+      throwJsError(
+          Napi::TypeError::New(env, "Bad argument."), "ERR_INVALID_ARG_TYPE");
+      return env.Null();
+    }
+
+    Napi::Object options = info[0].As<Napi::Object>();
+    Napi::Function callback = info[1].As<Napi::Function>();
+
+    mdnscpp::AnnouncementOptions announcement;
+
+    if (!getStringOption(env, options, "name", true, announcement.name) ||
+        !getStringOption(env, options, "type", true, announcement.type) ||
+        !getStringOption(
+            env, options, "protocol", true, announcement.protocol) ||
+        !getStringOption(env, options, "domain", false, announcement.domain) ||
+        !getStringOption(env, options, "host", false, announcement.host) ||
+        !getTxtRecordsOption(env, options, announcement.txtRecords))
+      return env.Null();
+
+    {
+      double port = 0;
+      if (!getIntegerOption(env, options, "port", true, 65535,
+              "options.port must be an integer between 1 and 65535.", port))
+        return env.Null();
+      announcement.port = static_cast<uint16_t>(port);
+    }
+
+    {
+      // The upper bound is checked by validateAnnouncementArguments().
+      double value = 0;
+      if (!getIntegerOption(env, options, "interfaceIndex", false,
+              9007199254740991.0,
+              "options.interfaceIndex must be an integer between 0 and "
+              "2147483647.",
+              value))
+        return env.Null();
+      announcement.interfaceIndex = static_cast<size_t>(value);
+    }
+
+    {
+      Napi::Value tmp = options.Get("allowRename");
+
+      if (tmp.IsBoolean())
+      {
+        announcement.allowRename = tmp.As<Napi::Boolean>().Value();
+      }
+      else if (!tmp.IsUndefined() && !tmp.IsNull())
+      {
+        throwJsError(Napi::TypeError::New(
+                         env, "Expected options.allowRename as boolean."),
+            "ERR_INVALID_ARG_TYPE");
+        return env.Null();
+      }
+    }
+
+    // Validate before anything is created, so that invalid arguments never
+    // reach the platform.
+    if (auto error = mdnscpp::validateAnnouncementArguments(announcement))
+    {
+      using Argument = mdnscpp::AnnouncementArgumentError::Argument;
+      const std::string message = "Invalid options: " + error->message;
+
+      if (error->argument == Argument::InterfaceIndex ||
+          error->argument == Argument::Port)
+      {
+        throwJsError(Napi::RangeError::New(env, message), "ERR_OUT_OF_RANGE");
+      }
+      else
+      {
+        throwJsError(
+            Napi::TypeError::New(env, message), "ERR_INVALID_ARG_VALUE");
+      }
+      return env.Null();
+    }
+
+    auto platform = getPlatform();
+    AnnounceContext *ctx = new AnnounceContext(env, callback);
+    ctx->setHandle(platform->createAnnouncement(std::move(announcement),
+        [ctx](std::shared_ptr<mdnscpp::Announcement> announcement) {
+          ctx->onStateChanged(announcement);
+        }));
+    auto cleanup =
+        Napi::Function::New<AnnounceContext::cleanup>(env, "cleanup", ctx);
+    cleanup.AddFinalizer(AnnounceContext::finalizer, ctx);
     return cleanup;
   }
 

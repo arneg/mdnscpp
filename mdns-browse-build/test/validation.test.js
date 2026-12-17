@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { find, startBrowse } from "mdns-browse";
+import { find, startAnnounce, startBrowse } from "mdns-browse";
 
 // These tests only exercise argument handling. Every invalid call must throw
 // before any platform resources are created, and must not need a working
@@ -133,5 +133,129 @@ describe("find argument validation", () => {
       name: "TypeError",
       code: "ERR_INVALID_ARG_VALUE",
     });
+  });
+});
+
+describe("startAnnounce argument validation", () => {
+  // Nothing is announced: every call either throws or is stopped right
+  // away.
+  const valid = { name: "test", type: "_ttest", protocol: "_tcp", port: 1234 };
+
+  function rejectsAnnounce(options, expected) {
+    assert.throws(() => startAnnounce(options, noop), expected);
+  }
+
+  it("accepts valid options and returns a stop function", () => {
+    const stop = startAnnounce(valid, noop);
+    assert.equal(typeof stop, "function");
+    stop();
+  });
+
+  it("accepts all optional options", () => {
+    startAnnounce(
+      {
+        ...valid,
+        txtRecords: [{ key: "a", value: "b" }, { key: "c" }, { key: "d", value: "" }],
+        domain: "local.",
+        host: null,
+        interfaceIndex: 0,
+        allowRename: false,
+      },
+      noop
+    )();
+  });
+
+  describe("call signature", () => {
+    it("rejects missing arguments", () => {
+      assert.throws(() => startAnnounce(), { code: "ERR_MISSING_ARGS" });
+      assert.throws(() => startAnnounce(valid), { code: "ERR_MISSING_ARGS" });
+    });
+
+    it("rejects a non-function callback", () => {
+      assert.throws(() => startAnnounce(valid, "callback"), {
+        name: "TypeError",
+        code: "ERR_INVALID_ARG_TYPE",
+      });
+    });
+  });
+
+  describe("types of options", () => {
+    const { name: _name, ...withoutName } = valid;
+    const { port: _port, ...withoutPort } = valid;
+
+    for (const [name, options] of Object.entries({
+      "missing name": withoutName,
+      "missing port": withoutPort,
+      "string port": { ...valid, port: "80" },
+      "numeric host": { ...valid, host: 5 },
+      "object txtRecords": { ...valid, txtRecords: { a: "b" } },
+      "string txtRecords entry": { ...valid, txtRecords: ["a=b"] },
+      "numeric txtRecords key": { ...valid, txtRecords: [{ key: 1 }] },
+      "numeric txtRecords value": {
+        ...valid,
+        txtRecords: [{ key: "a", value: 1 }],
+      },
+      "string allowRename": { ...valid, allowRename: "yes" },
+    })) {
+      it(`rejects ${name} with a TypeError`, () => {
+        rejectsAnnounce(options, {
+          name: "TypeError",
+          code: "ERR_INVALID_ARG_TYPE",
+        });
+      });
+    }
+  });
+
+  describe("values of options", () => {
+    for (const [name, options, message] of [
+      ["empty name", { ...valid, name: "" }, /name/],
+      ["name that is too long", { ...valid, name: "a".repeat(64) }, /name/],
+      ["name with a dot", { ...valid, name: "a.b" }, /name/],
+      ["name with control character", { ...valid, name: "a\nb" }, /name/],
+      ["invalid type", { ...valid, type: "http" }, /type/],
+      ["invalid protocol", { ...valid, protocol: "tcp" }, /protocol/],
+      ["invalid domain", { ...valid, domain: "a..b" }, /domain/],
+      ["invalid host", { ...valid, host: "a..b" }, /host/],
+      ["empty txt key", { ...valid, txtRecords: [{ key: "" }] }, /txtRecords/],
+      ["txt key with '='", { ...valid, txtRecords: [{ key: "a=b" }] }, /txtRecords/],
+      [
+        "duplicate txt keys",
+        { ...valid, txtRecords: [{ key: "a" }, { key: "A" }] },
+        /txtRecords/,
+      ],
+      [
+        "too long txt record",
+        { ...valid, txtRecords: [{ key: "a", value: "b".repeat(254) }] },
+        /txtRecords/,
+      ],
+    ]) {
+      it(`rejects ${name} with a TypeError`, () => {
+        rejectsAnnounce(options, {
+          name: "TypeError",
+          code: "ERR_INVALID_ARG_VALUE",
+          message,
+        });
+      });
+    }
+  });
+
+  describe("port and interfaceIndex", () => {
+    for (const port of [0, -1, 1.5, NaN, 65536]) {
+      it(`rejects port ${port} with a RangeError`, () => {
+        rejectsAnnounce(
+          { ...valid, port },
+          { name: "RangeError", code: "ERR_OUT_OF_RANGE" }
+        );
+      });
+    }
+
+    for (const interfaceIndex of [-1, 1.5, 2 ** 31]) {
+      it(`rejects interfaceIndex ${interfaceIndex} with a RangeError`, () => {
+        rejectsAnnounce(
+          { ...valid, interfaceIndex },
+          { name: "RangeError", code: "ERR_OUT_OF_RANGE" }
+        );
+      });
+    }
   });
 });

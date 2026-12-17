@@ -16,6 +16,7 @@ console.log("prebuild:", load.path(packageDir));
 const mod = await import("mdns-browse");
 assert.equal(typeof mod.startBrowse, "function", "startBrowse export");
 assert.equal(typeof mod.find, "function", "find export");
+assert.equal(typeof mod.startAnnounce, "function", "startAnnounce export");
 
 console.log(
   `mdns-browse loaded on ${process.platform}-${process.arch}`,

@@ -23,6 +23,7 @@ add_library(libmdnscpp)
 
 target_sources(libmdnscpp PRIVATE
   include/mdnscpp/BrowseResult.h
+  include/mdnscpp/Announcement.h
   include/mdnscpp/Browser.h
   include/mdnscpp/Platform.h
   include/mdnscpp/EventLoop.h
@@ -35,6 +36,7 @@ target_sources(libmdnscpp PRIVATE
   src/validation.cpp
   src/BrowseResult.cpp
   src/TxtRecord.cpp
+  src/Announcement.cpp
   src/Browser.cpp
   src/Platform.cpp
   src/EventLoop.cpp
@@ -106,6 +108,10 @@ elseif(LIB_DNS_SD OR APPLE)
     src/platforms/dns_sd/DnsSdPlatform.cpp
     src/platforms/dns_sd/DnsSdRef.h
     src/platforms/dns_sd/DnsSdRef.cpp
+    src/platforms/dns_sd/DnsSdConnection.h
+    src/platforms/dns_sd/DnsSdConnection.cpp
+    src/platforms/dns_sd/DnsSdAnnouncement.h
+    src/platforms/dns_sd/DnsSdAnnouncement.cpp
     src/platforms/dns_sd/DnsSdBrowser.h
     src/platforms/dns_sd/DnsSdBrowser.cpp
     src/platforms/dns_sd/DnsSdResolve.h

@@ -7,6 +7,7 @@
 #include <avahi-common/error.h>
 #include <mdnscpp/Error.h>
 
+#include "../../UnsupportedAnnouncement.h"
 #include "../../debug.h"
 #include "../../guardCallback.h"
 #include "../../throw.h"
@@ -334,5 +335,14 @@ namespace mdnscpp
   {
     MDNSCPP_INFO << "timeout_free(" << t << ")" << MDNSCPP_ENDL;
     delete t;
+  }
+
+  // TODO: Not implemented yet.
+  std::shared_ptr<Announcement> AvahiPlatform::createAnnouncement(
+      AnnouncementOptions options,
+      Announcement::StateChangedCallback onStateChanged)
+  {
+    return std::make_shared<UnsupportedAnnouncement>(PlatformType::Avahi,
+        std::move(options), std::move(onStateChanged), loop_);
   }
 } // namespace mdnscpp

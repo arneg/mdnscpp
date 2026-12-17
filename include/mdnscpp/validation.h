@@ -4,6 +4,8 @@
 #include <optional>
 #include <string>
 
+#include "Announcement.h"
+
 namespace mdnscpp
 {
   /**
@@ -45,4 +47,48 @@ namespace mdnscpp
   std::optional<BrowseArgumentError> validateBrowseArguments(
       const std::string &type, const std::string &protocol,
       const std::string &domain, size_t interfaceIndex);
+
+  /**
+   * Describes why the options of an announcement are invalid.
+   */
+  struct AnnouncementArgumentError
+  {
+    enum class Argument
+    {
+      Name,
+      Type,
+      Protocol,
+      Port,
+      TxtRecords,
+      Domain,
+      Host,
+      InterfaceIndex,
+    };
+
+    Argument argument;
+    std::string message;
+  };
+
+  /**
+   * Checks the options of Platform::createAnnouncement().
+   *
+   * - name: 1 to 63 bytes of valid UTF-8, no control characters, dots or
+   *   backslashes.
+   * - type, protocol, domain, interfaceIndex: as for
+   *   validateBrowseArguments(). <name>.<type>.<protocol>.<domain> must not
+   *   be longer than 253 bytes.
+   * - port: 1 to 65535.
+   * - txtRecords: keys are non-empty printable ASCII without '=', unique
+   *   ignoring case. Values are valid UTF-8 without NUL. Each key=value is at
+   *   most 255 bytes, all records together at most 65535 bytes.
+   * - host: empty (this machine) or a DNS name like domain.
+   *
+   * Returns std::nullopt if all options are valid. Never throws.
+   *
+   * Platform::createAnnouncement() performs the same checks and throws
+   * std::out_of_range (port, interfaceIndex) or std::invalid_argument (all
+   * others) if they fail.
+   */
+  std::optional<AnnouncementArgumentError> validateAnnouncementArguments(
+      const AnnouncementOptions &options);
 } // namespace mdnscpp

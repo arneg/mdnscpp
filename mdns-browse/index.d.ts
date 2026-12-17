@@ -41,3 +41,44 @@ export function startBrowse(
   options: BrowseCriteria,
   callback: (results: BrowseResult[], error: PlatformError | null) => void
 ): () => void;
+
+export interface AnnounceOptions {
+  /** Instance name, 1 to 63 bytes of UTF-8 without dots. */
+  name: string;
+  /** Service type, e.g. "_http". */
+  type: string;
+  /** "_tcp" or "_udp". */
+  protocol: string;
+  port: number;
+  txtRecords?: TxtRecord[];
+  /** Defaults to "local". */
+  domain?: string;
+  /** Target host of the SRV record. Defaults to this machine. */
+  host?: string;
+  /** Defaults to 0 (all interfaces). */
+  interfaceIndex?: number;
+  /**
+   * On a name conflict, register under a new name such as "name (2)"
+   * instead of failing. Defaults to true. Has no effect on Windows, which
+   * does not report conflicts.
+   */
+  allowRename?: boolean;
+}
+
+export type AnnounceState = "registering" | "registered" | "failed";
+
+/**
+ * Announces a service until the returned function is called.
+ *
+ * The callback runs whenever the state or the registered name changes. name
+ * differs from options.name after a rename. "failed" is final and comes
+ * with an error.
+ */
+export function startAnnounce(
+  options: AnnounceOptions,
+  callback: (
+    state: AnnounceState,
+    name: string,
+    error: PlatformError | null
+  ) => void
+): () => void;

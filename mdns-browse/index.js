@@ -29,7 +29,7 @@ function loadNative() {
   }
 }
 
-const { startBrowse } = loadNative();
+const { startBrowse, startAnnounce } = loadNative();
 
 function matchAll() {
   return true;
@@ -68,4 +68,4 @@ export function find(options, predicate, signal) {
   });
 }
 
-export { startBrowse };
+export { startBrowse, startAnnounce };
