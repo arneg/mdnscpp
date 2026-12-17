@@ -98,7 +98,7 @@ This example sets up a service browser for services advertising \_oca.\_tcp, pri
 - `Platform::createBrowser()` - Starts browsing for a given service type
 - `Browser::getResults()` - Access discovered services
 - `Platform::createAnnouncement()` - Announces a service until the returned
-  `Announcement` is destroyed (dns_sd and Avahi so far; win32 follows)
+  `Announcement` is destroyed
 - `Announcement::getState()` / `getName()` - Registration state and the name
   in use (it can change after a conflict if `allowRename` is set)
 - `mdnscpp::getSortedList()` - Helper to get sorted service list

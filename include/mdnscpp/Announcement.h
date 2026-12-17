@@ -40,8 +40,8 @@ namespace mdnscpp
      * On a name conflict, register under a new name such as "My App (2)"
      * instead of failing. getName() returns the name in use.
      *
-     * The win32 platform does not report conflicts, there this has no
-     * effect.
+     * Windows does not report conflicts, there this has no effect. Avoiding
+     * duplicate names, also within one process, is up to the application.
      */
     bool allowRename = true;
   };

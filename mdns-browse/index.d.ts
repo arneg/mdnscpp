@@ -60,7 +60,8 @@ export interface AnnounceOptions {
   /**
    * On a name conflict, register under a new name such as "name (2)"
    * instead of failing. Defaults to true. Has no effect on Windows, which
-   * does not report conflicts.
+   * does not report conflicts: avoiding duplicate names is up to the
+   * application there.
    */
   allowRename?: boolean;
 }

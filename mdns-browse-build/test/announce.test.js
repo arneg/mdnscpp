@@ -15,7 +15,7 @@ import {
 const type = "_ttest._tcp";
 
 // Windows does not report name conflicts.
-const reportsConflicts = platform() !== "win32";
+const skipConflicts = platform() === "win32" && "Windows reports no conflicts";
 
 // Time for a registration to settle, see announceSettled().
 const settleTime = 2000;
@@ -102,7 +102,7 @@ describe("announce", () => {
 
   test(
     "renames on a conflict if allowed",
-    { skip: !reportsConflicts && "conflicts are not reported" },
+    { skip: skipConflicts },
     async () => {
       const service = randomizeServiceName({ type });
       const first = await announceSettled(service);
@@ -118,7 +118,7 @@ describe("announce", () => {
       const { state, name, error } = await second.done;
       assert.equal(error, null);
       assert.equal(state, "registered");
-      // The same on all platforms, see alternativeServiceName().
+      // The same with dns_sd and Avahi, see alternativeServiceName().
       assert.equal(name, `${service.name} (2)`);
 
       // The first one keeps its name.
@@ -131,7 +131,7 @@ describe("announce", () => {
 
   test(
     "fails on a conflict if renaming is not allowed",
-    { skip: !reportsConflicts && "conflicts are not reported" },
+    { skip: skipConflicts },
     async () => {
       const service = randomizeServiceName({ type });
       const first = await announceSettled(service);

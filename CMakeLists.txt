@@ -134,6 +134,12 @@ elseif(WIN32)
     src/platforms/win32/Win32Browser.cpp
     src/platforms/win32/Win32Browser.h
     src/platforms/win32/Win32Platform.cpp
+    src/platforms/win32/Win32Announcement.cpp
+    src/platforms/win32/Win32Announcement.h
+    src/platforms/win32/Win32Registration.cpp
+    src/platforms/win32/Win32Registration.h
+    src/platforms/win32/Win32HostName.cpp
+    src/platforms/win32/Win32HostName.h
     src/platforms/win32/Win32Platform.h
     src/platforms/win32/toWideString.cpp
     src/platforms/win32/toWideString.h
