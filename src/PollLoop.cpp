@@ -4,6 +4,7 @@
 #include <limits>
 #include <poll.h>
 #include <unistd.h>
+#include <stdexcept>
 
 #include "debug.h"
 #include "guardCallback.h"
