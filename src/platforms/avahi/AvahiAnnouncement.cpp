@@ -23,8 +23,12 @@ namespace mdnscpp
     public:
       explicit StringList(const std::vector<TxtRecord> &records)
       {
-        // avahi_string_list_add_*() prepends, so add in reverse order.
-        for (auto it = records.rbegin(); it != records.rend(); ++it)
+        // avahi_string_list_add_*() prepends, so the list ends up reversed.
+        // That is what Avahi expects when publishing:
+        // avahi_string_list_serialize() writes the list in reverse, so the
+        // records go out in their original order. (Resolver results, in
+        // contrast, are lists in wire order.)
+        for (auto it = records.begin(); it != records.end(); ++it)
         {
           // A missing value gives "key", an empty one "key=".
           list_ =
