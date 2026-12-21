@@ -41,7 +41,7 @@ describe("local", () => {
         cleanup = announceService(service);
         await cleanup.registered;
         await findAndCompareService(service);
-      }
+      },
     );
 
     test(
@@ -53,48 +53,57 @@ describe("local", () => {
         await new Promise((resolve) => setTimeout(resolve, 4000));
         cleanup = announceService(service);
         await findPromise;
-      }
+      },
     );
 
-    test(`result disappears and re-appear (${variant})`, async () => {
-      const service = randomizeServiceName(srv);
-      const criteria = browseCriteriaFromService(service);
-      let cleanupAnnounce = announceService(service);
-      let results = [];
+    // Waiting for a removal can take minutes where goodbye packets are not
+    // handled, longer than the default --test-timeout.
+    test(
+      `result disappears and re-appear (${variant})`,
+      { timeout: 5 * 60 * 1000 },
+      async () => {
+        const service = randomizeServiceName(srv);
+        const criteria = browseCriteriaFromService(service);
+        let cleanupAnnounce = announceService(service);
+        let results = [];
 
-      const matchesName = ({ name }) => name === service.name;
+        const matchesName = ({ name }) => name === service.name;
 
-      cleanup = combineCleanup(
-        startBrowse(criteria, (res) => {
-          results = res;
-        }),
-        () => cleanupAnnounce()
-      );
+        cleanup = combineCleanup(
+          startBrowse(criteria, (res) => {
+            results = res;
+          }),
+          () => cleanupAnnounce(),
+        );
 
-      // wait for service to appear
-      await waitFor(() => {
-        return results.find(matchesName);
-      }, 60 * 1000);
+        // wait for service to appear
+        await waitFor(() => {
+          return results.find(matchesName);
+        }, 60 * 1000);
 
-      results
-        .filter(matchesName)
-        .forEach((result) => compareServiceAndResult(service, result));
+        results
+          .filter(matchesName)
+          .forEach((result) => compareServiceAndResult(service, result));
 
-      cleanupAnnounce();
+        cleanupAnnounce();
 
-      // wait for service to disappear
-      await waitFor(() => {
-        return !results.find(({ name }) => name == service.name);
-      }, 2 * 120 * 1000);
+        // wait for service to disappear
+        await waitFor(
+          () => {
+            return !results.find(({ name }) => name == service.name);
+          },
+          2 * 120 * 1000,
+        );
 
-      // wait for service to appear again
+        // wait for service to appear again
 
-      cleanupAnnounce = announceService(service);
+        cleanupAnnounce = announceService(service);
 
-      // wait for service to appear again
-      await waitFor(() => {
-        return results.find(matchesName);
-      }, 60 * 1000);
-    });
+        // wait for service to appear again
+        await waitFor(() => {
+          return results.find(matchesName);
+        }, 60 * 1000);
+      },
+    );
   }
 });

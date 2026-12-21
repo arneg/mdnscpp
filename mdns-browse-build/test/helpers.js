@@ -11,7 +11,7 @@ export async function findAndCompareService(service, extraCriteria) {
     (result) => {
       return result.name === service.name;
     },
-    AbortSignal.timeout(60 * 1000)
+    AbortSignal.timeout(60 * 1000),
   );
 
   compareServiceAndResult(service, result);
@@ -92,7 +92,7 @@ export function compareServiceAndResult(service, result) {
 export function announceOptionsFromService(service, extraOptions) {
   const [type, protocol] = service.type.split(".");
   const txtRecords = Object.entries(service.txtRecords || {}).map(
-    ([key, value]) => ({ key, value })
+    ([key, value]) => ({ key, value }),
   );
 
   return {
@@ -110,13 +110,26 @@ export function announceOptionsFromService(service, extraOptions) {
 
 // Announces a service with startAnnounce(). Returns the stop function, its
 // `registered` property is a promise for the registered name. It rejects
-// if the announcement fails before stop is called.
+// if the announcement fails, or is not registered within registerTimeout.
+export const registerTimeout = 30 * 1000;
+
 export function announceService(service, extraOptions) {
   let resolveRegistered, rejectRegistered;
+  let lastState = "none";
   const registered = new Promise((resolve, reject) => {
     resolveRegistered = resolve;
     rejectRegistered = reject;
   });
+  const timer = setTimeout(() => {
+    rejectRegistered(
+      new Error(
+        `${service.name} not registered after ${registerTimeout} ms ` +
+          `(last state: ${lastState})`,
+      ),
+    );
+  }, registerTimeout);
+  timer.unref();
+  registered.finally(() => clearTimeout(timer)).catch(() => {});
   // Callers that only want the stop function do not have to handle this
   // promise, a failure then shows up as a missing service.
   registered.catch(() => {});
@@ -124,9 +137,10 @@ export function announceService(service, extraOptions) {
   const stop = startAnnounce(
     announceOptionsFromService(service, extraOptions),
     (state, name, error) => {
+      lastState = state;
       if (state === "registered") resolveRegistered(name);
       else if (state === "failed") rejectRegistered(error);
-    }
+    },
   );
 
   const result = () => stop();
