@@ -121,9 +121,28 @@ jobs:
 
       # Use test:prebuilt: `npm test` would rebuild, dropping the ad-hoc
       # signature applied above. The prebuild is already linked for smoke.
+      # Keeps mDNSResponder's debug messages for the diagnostics below.
+      - name: Enable mDNSResponder debug logging
+        if: runner.os == 'macOS'
+        run: |
+          sudo log config --subsystem com.apple.mDNSResponder --mode "level:debug,persist:debug" || true
+
       - name: Full test suite
+        id: full-tests
+        timeout-minutes: 20
         continue-on-error: ${{ env.FULL_TESTS_REQUIRED != 'true' }}
         run: npm run test:prebuilt -w mdns-browse-build
+
+      # mDNSResponder logs name conflicts with the conflicting record and the
+      # address it came from. Also lists the interfaces, as conflicts in CI
+      # can come from the runner's network setup.
+      - name: mDNSResponder diagnostics
+        if: always() && runner.os == 'macOS' && steps.full-tests.outcome == 'failure'
+        run: |
+          ifconfig -a
+          sudo log show --last 30m --info --debug \
+            --predicate 'process == "mDNSResponder"' \
+            | grep -i -E 'conflict|_ttest|probe|rename' | tail -n 500 || true
 
   # ---------------------------------------------------------------------------
   # Linux: build inside containers so the glibc baseline is controlled (glibc
@@ -200,16 +219,28 @@ jobs:
         if: matrix.libc == 'glibc'
         run: |
           sudo apt-get update
-          sudo apt-get install -y avahi-daemon libavahi-client3
+          sudo apt-get install -y avahi-daemon avahi-utils libavahi-client3
           sudo systemctl start avahi-daemon || true
           systemctl is-active avahi-daemon || true
 
       # Use test:prebuilt: `npm test` would rebuild on the host and replace
       # the manylinux binary the container just produced and linked.
       - name: Full test suite
+        id: full-tests
         if: matrix.libc == 'glibc'
+        timeout-minutes: 20
         continue-on-error: ${{ env.FULL_TESTS_REQUIRED != 'true' }}
         run: npm run test:prebuilt -w mdns-browse-build
+
+      # What the daemon saw: its state, its log (collisions, host name
+      # changes, errors) and the services it knows about.
+      - name: Avahi diagnostics
+        if: always() && matrix.libc == 'glibc' && steps.full-tests.outcome == 'failure'
+        run: |
+          systemctl status avahi-daemon --no-pager || true
+          sudo journalctl -u avahi-daemon --no-pager | tail -n 300 || true
+          ip addr || true
+          timeout 10 avahi-browse -a -t -r -p || true
 
   # ---------------------------------------------------------------------------
   # The addon is Node-API, so one binary must load on every supported Node.js.
