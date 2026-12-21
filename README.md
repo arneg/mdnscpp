@@ -116,4 +116,4 @@ For questions or feedback, feel free to reach out or open an issue on the reposi
 
 This library is released under the terms of the MIT License.
 
-Copyright (c) 2024-2025 Arne G&ouml;deke
+Copyright (c) 2024-present Arne G&ouml;deke
