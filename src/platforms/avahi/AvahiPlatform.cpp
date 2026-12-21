@@ -273,6 +273,21 @@ namespace mdnscpp
     guardCallback("AvahiPlatform::avahiClientCallback", [&] {
       MDNSCPP_INFO << "avahiClientCallback(" << state << ")" << MDNSCPP_ENDL;
       AvahiPlatform *platform = reinterpret_cast<AvahiPlatform *>(userdata);
+      // The first call comes from within avahi_client_new(), before
+      // startClient() has stored its result. Without this, unpause() finds
+      // no client and nothing is ever started.
+      if (!platform->avahiClient_)
+      {
+        platform->avahiClient_ = s;
+      }
+      else if (platform->avahiClient_ != s)
+      {
+        // From a client that was replaced. Must not touch the current one.
+        MDNSCPP_ERROR << "avahiClientCallback(): ignoring a callback from a "
+                         "previous client."
+                      << MDNSCPP_ENDL;
+        return;
+      }
       switch (state)
       {
       case AVAHI_CLIENT_S_RUNNING:
